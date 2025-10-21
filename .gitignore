@@ -140,12 +140,13 @@ dmypy.json
 *.bin
 *.safetensors
 
-# Data files (uncomment if you don't want to track data)
-# data/
-# *.csv
-# *.json
-# *.jsonl
-# *.parquet
+# Data files (exclude large data files from git)
+data/raw/
+data/processed/
+*.csv
+*.json
+*.jsonl
+*.parquet
 
 # Output directories
 outputs/
