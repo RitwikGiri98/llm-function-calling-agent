@@ -1,0 +1,54 @@
+# ==== DATA ====
+data:
+  train_file: "data/processed/train.jsonl"
+  eval_file:  "data/processed/dev.jsonl"
+  max_seq_len: 320               # short seq keeps steps fast on M2
+
+# ==== MODEL ====
+model:
+  name: "HuggingFaceTB/SmolLM-360M-Instruct"
+  torch_dtype: "float16"
+  use_gradient_checkpointing: false
+  flash_attn: false
+
+# ==== PEFT / LORA ====
+peft:
+  enabled: true
+  r: 32
+  alpha: 64
+  dropout: 0.1
+  target_modules: "auto"         # <-- let the script detect correct layers
+
+# ==== TRAINING ====
+train:
+  seed: 42
+  num_epochs: 1
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 48
+  learning_rate: 1.5e-5
+  weight_decay: 0.01
+  lr_scheduler_type: "cosine"
+  warmup_steps: 100
+  max_grad_norm: 1.0
+  max_steps: 200                 # smoke run; remove later
+
+# ==== EVAL / LOGGING / CHECKPOINTS ====
+eval:
+  evaluation_strategy: "steps"
+  eval_steps: 50
+  save_strategy: "steps"
+  save_steps: 100
+  save_total_limit: 2
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  greater_is_better: false
+
+logging:
+  logging_steps: 10
+  report_to: ["tensorboard"]
+  output_dir: "outputs/smollm360_lora_smoke"
+
+# ==== HARDWARE ====
+hardware:
+  device: "auto"                 # picks mps on your Mac
+  bf16: false

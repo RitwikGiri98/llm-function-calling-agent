@@ -1,0 +1,24 @@
+paths:
+  processed_dir: "data/processed"   # all_unified.jsonl is here; splits will be written here
+
+splits:
+  train_ratio: 0.80
+  dev_ratio: 0.10
+  test_ratio: 0.10
+  seed: 42
+
+# Reserve these specific tools for TEST ONLY to measure cross-tool generalization
+cross_vendor_test:
+  calendar:
+    - "calendar.cancel_event"
+  tickets:
+    - "tickets.comment"
+  crm:
+    - "crm.search_contact"
+  weather:
+    - "weather.get_forecast"
+
+options:
+  deduplicate: true                  # for your reference; splitter ignores this
+  include_no_tool_cases: true        # for your reference; splitter ignores this
+  include_parallel_calls: true       # for your reference; splitter ignores this
