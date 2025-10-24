@@ -178,10 +178,7 @@ outputs/**/checkpoints/**
 - **Code**: MIT (or your chosen license)
 - **Data**: Salesforce xLAM Function-Calling 60k — subject to its license/terms
 
-## 🔗 Model / Weights (optional)
 
-- **LoRA adapter on the Hugging Face Hub**: `<link if published>`
-- **Or GitHub Release asset**: `<link>`
 
 ## 🙏 Acknowledgments
 
