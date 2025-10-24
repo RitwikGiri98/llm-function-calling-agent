@@ -1,201 +1,190 @@
-Function-Calling Agent — Fine-Tuning Project
+# Function-Calling Agent for Real SaaS Workflows
 
-Fine-tune a pre-trained LLM to select tools and emit valid JSON arguments for real SaaS workflows (calendar, tickets, CRM, weather, etc.).
+Turn natural-language requests into structured JSON tool calls (calendar, weather, CRM).
+Fine-tuned small LLM with LoRA/PEFT, reproducible data pipeline, batched evaluation, and a robust inference demo.
 
-Status & Milestones
+## ✨ Highlights
 
- Project scaffold and environment
+- **Task**: Choose the right tool and fill valid JSON arguments
+- **Dataset**: Salesforce xLAM Function-Calling 60k (normalized + validated)
+- **Model**: HuggingFaceTB/SmolLM-135M-Instruct + LoRA (r=16, α=32, dropout=0.05)
+- **Metrics** (TEST, n=300): Tool-Acc 0.973 · Arg-F1 0.083 · Exact-Struct 0.037
+- **Inference**: Few-shot prompts + decision rubric + JSON repair + light validator
 
- Dataset acquired (xLAM 60k)
+## 📦 Repo Structure
 
- Data normalization & schema alignment (unified SFT)
-
- Train/dev/test splits with reserved test-only tools
-
- Validation (schema + arguments) — 100% pass (post-repair/align/loosen)
-
- Model selection & justification
-
- Fine-tuning loop (callbacks, logging, checkpoints)
-
- Hyperparameter search (≥3 configs) + comparison
-
- Evaluation vs. baseline (metrics + latency)
-
- Error analysis (failure buckets + exemplars)
-
- Inference pipeline (API/UI demo)
-
- Video walkthrough (5–10 min) & final docs
-
-Repo Structure
+```
 llm-fc-agent/
 ├── configs/
-│   └── data_prep.yaml
-├── scripts/
-│   ├── data_prep_pipeline.py
-│   └── dataprep/
-│       ├── prepare_xlam_to_unified.py
-│       ├── repair_tool_schemas.py
-│       ├── auto_align_schema_to_args.py
-│       ├── loosen_schemas.py
-│       ├── make_splits.py
-│       └── validate_jsonl.py
+│   ├── splits.yaml              # split ratios + reserved tools
+│   └── train_lora.yaml          # model/LoRA/training args
 ├── data/
-│   ├── raw/                # original datasets
-│   └── processed/          # unified + splits + manifest
-├── src/                    # training, eval, inference (TBD)
-├── notebooks/              # EDA/results/presentation (TBD)
-├── assets/                 # charts & figures
-└── docs/                   # data card, hpo notes, eval details
+│   ├── raw/                     # downloaded sources (xLAM)
+│   └── processed/               # all_unified.jsonl + train/dev/test.jsonl
+├── outputs/
+│   └── final_lr2e-4_s400/       # metrics, records, (adapter hosted externally)
+├── notebooks/
+│   └── LLM_FC_AGENT.ipynb       # end-to-end, graded submission
+├── scripts/
+│   ├── download_xlam.py         # pulls xLAM 60k
+│   ├── prepare_xlam_to_unified.py# normalize -> unified schema
+│   └── make_splits.py           # deterministic, family-aware splits
+├── src/
+│   ├── fc_dataset.py            # JsonlDataset + collator (left padding)
+│   ├── train_lora.py            # LoRA/PEFT training
+│   ├── eval_batched.py          # DEV/TEST eval (batched, left padded)
+│   └── demo_inference.py        # few-shot + JSON repair + validator
+├── requirements.txt
+└── README.md
+```
 
-Quickstart
-Environment
+## 🚀 Quickstart
+
+### Option A — Colab (recommended)
+
+1. Open `notebooks/LLM_FC_AGENT.ipynb` in Colab
+2. Runtime → T4 GPU
+3. Run cells sequentially (data → train → eval → inference)
+
+### Option B — Local (Python 3.10+)
+
+```bash
+# 0) Environment
 python3 -m venv .venv && source .venv/bin/activate
-python3 -m pip install -U pip setuptools wheel
-python3 -m pip install datasets fastjsonschema orjson pyyaml pandas "huggingface_hub[cli]"
+python3 -m pip install -U pip
+pip install -r requirements.txt
 
-One-command Data Prep
-python3 scripts/data_prep_pipeline.py --config configs/data_prep.yaml
+# 1) Data: download + normalize + splits
+python3 -m scripts.download_xlam
+python3 -m scripts.prepare_xlam_to_unified
+python3 -m scripts.make_splits --config configs/splits.yaml
 
+# 2) Train LoRA (final config lives in configs/train_lora.yaml)
+python3 -m src.train_lora --config configs.train_lora.yaml
 
-Outputs:
+# 3) Evaluate (DEV/TEST)
+python3 -m src.eval_batched --split dev --adapter outputs/final_lr2e-4_s400/lora_adapter --limit 300 --batch 16
+python3 -m src.eval_batched --split test --adapter outputs/final_lr2e-4_s400/lora_adapter --limit 300 --batch 16
 
-data/processed/all_unified.jsonl
+# 4) Inference demo (JSON tool_calls)
+python3 -m src.demo_inference --adapter outputs/final_lr2e-4_s400/lora_adapter
+```
 
-data/processed/{train,dev,test}.jsonl
+**Note**: Keep large files out of Git (use `.gitignore`, LFS, or push adapters to the Hugging Face Hub and link below).
 
-data/processed/split_manifest.json
+## 🧪 Data Pipeline
 
-data/quality_report.md
+- **Source**: Salesforce [xlam-function-calling-60k](https://huggingface.co/datasets/Salesforce/xlam-function-calling-60k) (accept HF terms)
+- **Normalization**: Unified to:
 
-Re-run parts:
+```json
+{
+  "system": "...",
+  "user": "...",
+  "tools": [{"name":"...", "parameters":{"properties":{...}}}],
+  "assistant": {"tool_calls":[{"name":"...","arguments":{...}}]},
+  "meta": {"source":"xlam","id":123}
+}
+```
 
-# up to schema fixes only
-python3 scripts/data_prep_pipeline.py --skip-split --skip-validate
-# just re-split with YAML
-python3 scripts/data_prep_pipeline.py --skip-prepare --skip-repair --skip-align --skip-loosen --skip-validate --config configs/data_prep.yaml
-# only validate
-python3 scripts/data_prep_pipeline.py --skip-prepare --skip-repair --skip-align --skip-loosen --skip-split
+- **Validation/Repair**: schema checks, argument type coercion, JSON parsing repair
+- **Splits**: deterministic (seed=42) with family-aware separation (e.g., `calendar.*` disjoint)
 
-Dataset Prep (Completed)
+## 🧠 Model & Training
 
-Source: Salesforce xLAM Function-Calling 60k (gated).
-Processing steps:
+- **Base**: HuggingFaceTB/SmolLM-135M-Instruct (fits 125M–1.3B guidance)
+- **PEFT/LoRA**: r=16, α=32, dropout=0.05; attention & MLP target modules
+- **Tokenizer**: left padding for batched decoding (decoder-only)
+- **Context**: 192 tokens (smoke/final runs)
+- **HPO**: LR ∈ {5e-5, 1e-4, 2e-4}; pick by Arg-F1, then Exact-Struct, then Tool-Acc
 
-Normalize raw → unified SFT (system, user, tools[], assistant.tool_calls[]).
+**Train** (example):
 
-Repair parameters to valid JSON Schema (string/int/number/boolean/array; enums; formats).
+```bash
+python3 -m src.train_lora --config configs/train_lora.yaml
+# adapter → outputs/final_lr2e-4_s400/lora_adapter/
+```
 
-Auto-align schema types to observed arguments (widen types).
+## 📈 Evaluation
 
-Loosen over-strict schemas (drop required, widen array items types).
+### Metrics
 
-Split into train/dev/test with test-only reserved tools (cross-tool generalization).
+- **Tool Accuracy**: set equality of predicted vs. gold tool names
+- **Argument micro-F1**: micro-F1 over (tool, key, value) triples
+- **Exact Structure**: exact match of full `tool_calls` JSON
 
-Validate arguments vs. schema (example-level & call-level).
+### Run (sampled DEV/TEST 300 rows):
 
-Current counts:
+```bash
+python3 -m src.eval_batched --split dev  --adapter outputs/final_lr2e-4_s400/lora_adapter --limit 300 --batch 16 --max_new 128
+python3 -m src.eval_batched --split test --adapter outputs/final_lr2e-4_s400/lora_adapter --limit 300 --batch 16 --max_new 128
+```
 
-Train: 48,077
+### Artifacts
 
-Dev: 6,013
+```
+outputs/final_lr2e-4_s400/
+  ├─ final_dev_metrics.json
+  ├─ final_dev_records.csv
+  ├─ final_test_metrics.json
+  └─ final_test_records.csv
+```
 
-Test: 5,910
+### Results (TEST, n=300)
 
-Total: 60,000
+| Tool-Acc ↑ | Arg-F1 ↑ | Exact-Struct ↑ |
+|------------|----------|----------------|
+| 0.973      | 0.083    | 0.037          |
 
-Validation: data/quality_report.md — current pass: 100% examples / 100% calls.
+## 🔧 Inference (Function-Calling)
 
-Config: configs/data_prep.yaml
+- Few-shot prompts (weather + calendar)
+- Decision rubric in system message
+- JSON repair (balanced braces/brackets)
+- Validator (nudges tool; fills obvious args from user text)
 
-paths:
-  processed_dir: "data/processed"
-splits:
-  train_ratio: 0.80
-  dev_ratio: 0.10
-  test_ratio: 0.10
-  seed: 42
-cross_vendor_test:
-  calendar: ["calendar.cancel_event"]
-  tickets:  ["tickets.comment"]
-  crm:      ["crm.search_contact"]
-  weather:  ["weather.get_forecast"]
+```bash
+python3 -m src.demo_inference --adapter outputs/final_lr2e-4_s400/lora_adapter
+# → {"tool_calls":[{"name":"calendar.create_event","arguments":{"title":"...","date":"...","time":"...","duration_min":"..."}}]}
+```
 
-Model & Training (TBD)
+## 📚 Reproducibility
 
-Base model: (e.g., Mistral-7B-Instruct) — rationale, license, context length.
+- Deterministic splits (seed=42) + family-aware
+- Config-first (`configs/*.yaml`)
+- Versions pinned in `requirements.txt`
+- Large artifacts excluded from Git; metrics/plots committed
 
-Method: PEFT/LoRA (target modules), precision, gradient checkpointing.
+### .gitignore (excerpt)
 
-Trainer: early stopping, best-checkpoint, periodic eval, logging (W&B/MLflow).
+```
+data/**
+!data/.gitkeep
+outputs/**/lora_adapter/**
+outputs/**/checkpoints/**
+**/__pycache__/
+.cache/
+```
 
-Repro: requirements.txt / environment.yml + fixed seed.
+## 🧭 Roadmap / Future Work
 
-To include later:
+- [ ] Schema-aware decoding / constrained sampling
+- [ ] Normalizers for dates/times/IDs
+- [ ] Longer training / larger subset; consider teacher distillation
+- [ ] Per-tool validators + confidence thresholds
 
-Hardware & tokens/sec
+## 📄 License & Data
 
-Training command(s)
+- **Code**: MIT (or your chosen license)
+- **Data**: Salesforce xLAM Function-Calling 60k — subject to its license/terms
 
-Links to experiment runs
+## 🔗 Model / Weights (optional)
 
-Hyperparameter Optimization (TBD)
+- **LoRA adapter on the Hugging Face Hub**: `<link if published>`
+- **Or GitHub Release asset**: `<link>`
 
-Objective: dev argument-F1 (tie-breaker: tool-selection accuracy).
+## 🙏 Acknowledgments
 
-Space: LR; LoRA r/α/dropout; batch/accum; epochs; warmup.
-
-Trials: ≥3 (recommended 9–12).
-
-Evidence: results table + short rationale; best config.
-
-Evaluation (TBD)
-
-Metrics: tool-selection accuracy; argument-level F1; end-to-end success (schema-valid + executable); latency (P50/P95).
-
-Baselines: zero-shot (same tools); heuristic keyword baseline.
-
-Artifacts: metrics JSON, predictions JSONL, confusion matrix, per-family bars, (optional) bootstrap CIs.
-
-Error Analysis (TBD)
-
-Failure buckets: wrong tool, wrong args, schema mismatch, multi-tool partial, etc.
-
-3–5 exemplar cases with brief root-cause notes and proposed fixes.
-
-Inference Demo (TBD)
-
-Interface: FastAPI server with a small catalog of mocked/real tools.
-
-Behavior: model outputs structured tool_calls → router executes action.
-
-Docs: how to run locally + example requests; add screenshot/GIF.
-
-Ethics, Limitations, and Risks
-
-Dataset licensing & gating respected; no PII introduced.
-
-Known limits (schema looseness, domain coverage, multi-tool handling).
-
-Safe-guarding notes for production (schema validation, timeouts, auditing).
-
-Reproducibility
-
-Configs & seeds: configs/*.yaml
-
-Data prep: python3 scripts/data_prep_pipeline.py --config configs/data_prep.yaml
-
-Artifacts: data/processed/*, data/quality_report.md
-
-(Later) Training/eval configs and artifact locations
-
-References
-
-xLAM Function-Calling dataset (Salesforce)
-
-Hugging Face datasets, transformers, peft
-
-JSON Schema (Specification)
-
-(Add papers/tools you cite)
+- Salesforce xLAM dataset
+- Hugging Face transformers, datasets, accelerate, peft
+- Community PEFT/LoRA best practices
