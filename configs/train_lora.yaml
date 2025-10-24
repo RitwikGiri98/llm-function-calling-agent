@@ -6,7 +6,7 @@ data:
 
 # ==== MODEL ====
 model:
-  name: "HuggingFaceTB/SmolLM-360M-Instruct"
+  name: "HuggingFaceTB/SmolLM-135M-Instruct"
   torch_dtype: "float16"
   use_gradient_checkpointing: false
   flash_attn: false
